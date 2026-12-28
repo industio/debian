@@ -1,0 +1,7 @@
+#!/bin/sh
+
+echo "I: create industio user"
+adduser --gecos industio --disabled-password industio
+
+echo "I: set industio user password"
+echo "industio:123456" | chpasswd

@@ -1,0 +1,68 @@
+#!/bin/sh
+
+# (C) 2012-2016 Fathi Boudra <fathi.boudra@linaro.org>
+
+# Create configuration for live-build.
+
+# You need live-build package installed.
+
+set -e
+
+echo "I: create configuration"
+export LB_BOOTSTRAP_INCLUDE="apt-transport-https gnupg"
+
+# live-build 各版本 debootstrap 阶段选项名不同,运行时探测:
+#   - 新版 live-build(docker 容器里的 20250814、vendor 打包的 20230502)
+#     支持 --debootstrap-options / --updates
+#   - Ubuntu 补丁版 lb3(宿主机)只有 --bootstrap-flavour
+PROBE_DIR=$(mktemp -d)
+if (cd "$PROBE_DIR" && lb config --debootstrap-options= >/dev/null 2>&1); then
+	LB_BOOTSTRAP_ARGS='--debootstrap-options "--variant=minbase --include=apt-transport-https,gnupg"'
+	LB_UPDATES_ARGS="--updates true"
+	# syslinux 无 arm64 包(binary_syslinux 会装 extlinux 失败);
+	# grub-efi 只设 EFI,binary_grub 对 tar 镜像为空操作,BIOS 置空即可跳过所有 bootloader 阶段
+	LB_BOOTLOADER_ARGS="--bootloaders grub-efi"
+else
+	LB_BOOTSTRAP_ARGS="--bootstrap-flavour minimal"
+	LB_UPDATES_ARGS=""
+	LB_BOOTLOADER_ARGS="--bootloader none"
+fi
+rm -rf "$PROBE_DIR"
+
+eval "lb config \
+ --mirror-bootstrap http://mirrors.tuna.tsinghua.edu.cn/debian \
+ --mirror-chroot http://mirrors.tuna.tsinghua.edu.cn/debian \
+ --mirror-chroot-security http://mirrors.tuna.tsinghua.edu.cn/debian-security \
+ --mirror-binary http://mirrors.tuna.tsinghua.edu.cn/debian \
+ --mirror-binary-security http://mirrors.tuna.tsinghua.edu.cn/debian-security \
+ --apt-indices false \
+ --apt-recommends false \
+ --apt-secure false \
+ --architectures arm64 \
+ --archive-areas 'main contrib' \
+ --backports false \
+ --binary-filesystem ext4 \
+ --binary-images tar \
+ --bootappend-live 'hostname=industio-alip username=industio' \
+ ${LB_BOOTLOADER_ARGS} \
+ --bootstrap-qemu-arch arm64 \
+ --bootstrap-qemu-static /usr/bin/qemu-aarch64-static \
+ --cache false \
+ --chroot-filesystem none \
+ --compression gzip \
+ ${LB_BOOTSTRAP_ARGS} \
+ --distribution bookworm \
+ --gzip-options '-9 --rsyncable' \
+ --iso-publisher 'Linaro; http://www.linaro.org/; linaro-dev@lists.linaro.org' \
+ --iso-volume 'Linaro Bookworm \$(date +%Y%m%d-%H:%M)' \
+ --linux-flavours none \
+ --linux-packages none \
+ --mode debian \
+ --security true \
+ --system normal \
+ ${LB_UPDATES_ARGS}"
+
+echo "I: copy customization"
+test -d customization && cp -rf customization/* config/
+
+echo "I: done"
